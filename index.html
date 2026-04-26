@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>MESHILOG</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MESHILOG" />
+  <meta name="theme-color" content="#0f1117" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body { background: #0f1117; color: #e8e6e1; font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
+    input, button { font-family: inherit; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+const STORAGE_KEY = “meshilog-v6”;
+const ADMIN_PIN_KEY = “meshilog-admin-pin”;
+
+// 日本の祝日（2024-2026）
+const HOLIDAYS = new Set([
+“2024-01-01”,“2024-01-08”,“2024-02-11”,“2024-02-12”,“2024-02-23”,“2024-03-20”,
+“2024-04-29”,“2024-05-03”,“2024-05-04”,“2024-05-05”,“2024-05-06”,“2024-07-15”,
+“2024-08-11”,“2024-08-12”,“2024-09-16”,“2024-09-22”,“2024-09-23”,“2024-10-14”,
+“2024-11-03”,“2024-11-04”,“2024-11-23”,“2025-01-01”,“2025-01-13”,“2025-02-11”,
+“2025-02-23”,“2025-02-24”,“2025-03-20”,“2025-04-29”,“2025-05-03”,“2025-05-04”,
+“2025-05-05”,“2025-05-06”,“2025-07-21”,“2025-08-11”,“2025-09-15”,“2025-09-23”,
+“2025-10-13”,“2025-11-03”,“2025-11-23”,“2025-11-24”,“2026-01-01”,“2026-01-12”,
+“2026-02-11”,“2026-02-23”,“2026-03-20”,“2026-04-29”,“2026-05-03”,“2026-05-04”,
+“2026-05-05”,“2026-05-06”,“2026-07-20”,“2026-08-11”,“2026-09-21”,“2026-09-22”,
+“2026-09-23”,“2026-10-12”,“2026-11-03”,“2026-11-23”,
+]);
+
+function getTodayKey() {
+const d = new Date();
+return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+function getMonthPrefix() {
+const d = new Date();
+return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+}
+function isBentoDay(dateKey) {
+const d = new Date(dateKey + “T00:00:00”);
+const dow = d.getDay();
+return dow === 0 || dow === 6 || HOLIDAYS.has(dateKey);
+}
+function load() {
+try { const r = localStorage.getItem(STORAGE_KEY); return r ? JSON.parse(r) : {}; } catch { return {}; }
+}
+function save(data) { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+let nextId = Date.now();
+function uid() { return “id” + (nextId++); }
+
+const defaultGroups = [
+{ id: “g1”, name: “サッカー部”, members: [“田中”,“佐藤”,“鈴木”,“高橋”] },
+{ id: “g2”, name: “野球部”,    members: [“渡辺”,“伊藤”,“山本”,“中村”,“小林”] },
+{ id: “g3”, name: “バスケ部”,  members: [“加藤”,“吉田”,“山田”] },
+];
+
+// PINパッド
+function PinPad({ value, onChange, onSubmit, onCancel, title, subtitle }) {
+function press(k) {
+if (k === “del”) { onChange(value.slice(0,-1)); return; }
+if (value.length >= 6) return;
+onChange(value + k);
+}
+useEffect(() => { if (value.length === 6) onSubmit(value); }, [value]);
+return (
+<div style={{ position:“fixed”, inset:0, background:“rgba(0,0,0,0.88)”, display:“flex”, alignItems:“center”, justifyContent:“center”, zIndex:300, padding:24 }}>
+<div style={{ background:”#1a1d2e”, borderRadius:20, padding:“28px 24px”, width:“100%”, maxWidth:320, border:“1px solid #2e3250” }}>
+<div style={{ textAlign:“center”, marginBottom:20 }}>
+<div style={{ fontSize:18, fontWeight:700, marginBottom:4 }}>{title}</div>
+{subtitle && <div style={{ fontSize:12, color:”#6b7ab8” }}>{subtitle}</div>}
+</div>
+<div style={{ display:“flex”, justifyContent:“center”, gap:12, marginBottom:28 }}>
+{[0,1,2,3,4,5].map(i => (
+<div key={i} style={{ width:14, height:14, borderRadius:“50%”, background: i < value.length ? “#4f5fd4”:”#2e3250”, border:“2px solid “+(i < value.length?”#4f5fd4”:”#3e4470”), transition:“all 0.15s” }} />
+))}
+</div>
+<div style={{ display:“grid”, gridTemplateColumns:“repeat(3,1fr)”, gap:10 }}>
+{[“1”,“2”,“3”,“4”,“5”,“6”,“7”,“8”,“9”,””,“0”,“del”].map((k,i) =>
+k===”” ? <div key={i}/> :
+<button key={i} onClick={() => press(k)} style={{ padding:“18px 0”, borderRadius:12, background:k===“del”?”#2e3250”:”#232740”, border:“1px solid #3e4470”, color:k===“del”?”#f06a6a”:”#e8e6e1”, fontSize:k===“del”?18:22, fontWeight:600, cursor:“pointer” }}>
+{k===“del”?“⌫”:k}
+</button>
+)}
+</div>
+<button onClick={onCancel} style={{ width:“100%”, marginTop:16, padding:“12px 0”, borderRadius:12, background:“transparent”, border:“1px solid #2e3250”, color:”#6b7ab8”, fontSize:14, cursor:“pointer” }}>キャンセル</button>
+</div>
+</div>
+);
+}
+
+function App() {
+const stored = load();
+const [groups, setGroups] = useState(() => stored.groups || defaultGroups);
+const [records, setRecords] = useState(() => stored.records || {});
+// records[date][name] = { received: bool, eaten: bool }
+const [pins, setPins] = useState(() => stored.pins || {});
+const [absences, setAbsences] = useState(() => stored.absences || {});
+// absences[date][name] = “pending” | “approved”
+const [adminPin, setAdminPin] = useState(() => localStorage.getItem(ADMIN_PIN_KEY) || “000000”);
+const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
+
+const [currentUser, setCurrentUser] = useState(null); // ログイン中のユーザー名
+const [tab, setTab] = useState(“mycheck”);
+const [toast, setToast] = useState(null);
+const [toastType, setToastType] = useState(“info”);
+const [modal, setModal] = useState(null);
+const [pinInput, setPinInput] = useState(””);
+const [selectingUser, setSelectingUser] = useState(null); // ログイン時の名前選択
+
+// 管理タブ用
+const [newGroupName, setNewGroupName] = useState(””);
+const [editingGroup, setEditingGroup] = useState(null);
+const [newMemberInputs, setNewMemberInputs] = useState({});
+const [editingMember, setEditingMember] = useState(null);
+
+const todayKey = getTodayKey();
+const monthPrefix = getMonthPrefix();
+const todayRecord = records[todayKey] || {};
+const todayAbsences = absences[todayKey] || {};
+const isBentoToday = isBentoDay(todayKey);
+
+useEffect(() => { save({ …load(), groups, records, pins, absences }); }, [groups, records, pins, absences]);
+useEffect(() => { localStorage.setItem(ADMIN_PIN_KEY, adminPin); }, [adminPin]);
+
+function showToast(msg, type=“info”) {
+setToast(msg); setToastType(type);
+setTimeout(() => setToast(null), 3000);
+}
+
+const allMembers = groups.flatMap(g => g.members);
+
+// –– ログインフロー ––
+function startLogin(name) {
+setSelectingUser(name);
+if (!pins[name]) {
+setModal({ mode:“set-pin”, name }); setPinInput(””);
+} else {
+setModal({ mode:“login”, name }); setPinInput(””);
+}
+}
+function logout() { setCurrentUser(null); setTab(“mycheck”); setIsAdminUnlocked(false); }
+
+// –– チェック操作 ––
+function setCheck(name, field, val) {
+setRecords(prev => {
+const day = { …(prev[todayKey]||{}) };
+day[name] = { …(day[name]||{}), [field]: val };
+return { …prev, [todayKey]: day };
+});
+}
+
+// –– 欠食 ––
+function requestAbsence(name) {
+setAbsences(prev => {
+const day = { …(prev[todayKey]||{}) };
+if (day[name]) return prev; // already
+day[name] = “pending”;
+return { …prev, [todayKey]: day };
+});
+showToast(“欠食申請を送信しました”, “info”);
+}
+function cancelAbsence(name) {
+setAbsences(prev => {
+const day = { …(prev[todayKey]||{}) };
+delete day[name];
+return { …prev, [todayKey]: day };
+});
+showToast(“欠食申請を取り消しました”);
+}
+function approveAbsence(name) {
+setAbsences(prev => {
+const day = { …(prev[todayKey]||{}) };
+day[name] = “approved”;
+return { …prev, [todayKey]: day };
+});
+showToast(`${name} の欠食を承認しました`, “success”);
+}
+
+// –– PIN処理 ––
+function handlePinSubmit(entered) {
+if (!modal) return;
+const m = modal;
+
+```
+if (m.mode === "login") {
+  if (entered === pins[m.name]) {
+    setCurrentUser(m.name); setModal(null); setPinInput("");
+    setTab("mycheck"); showToast(`${m.name} でログインしました`, "success");
+  } else { showToast("🚫 暗証番号が違います", "error"); setPinInput(""); }
+
+} else if (m.mode === "set-pin") {
+  setModal({ mode:"set-pin2", name:m.name, pin1:entered }); setPinInput("");
+
+} else if (m.mode === "set-pin2") {
+  if (entered === m.pin1) {
+    setPins(prev => ({ ...prev, [m.name]: entered }));
+    setCurrentUser(m.name); setModal(null); setPinInput("");
+    setTab("mycheck"); showToast("PINを設定してログインしました", "success");
+  } else {
+    showToast("⚠️ 番号が一致しません", "error");
+    setModal({ mode:"set-pin", name:m.name }); setPinInput("");
+  }
+
+} else if (m.mode === "admin-unlock") {
+  if (entered === adminPin) {
+    setIsAdminUnlocked(true); setCurrentUser("__admin__"); setModal(null); setPinInput("");
+    setTab("overview"); showToast("🔓 管理者モードでログイン", "success");
+  } else { showToast("🚫 管理者PINが違います", "error"); setPinInput(""); }
+
+} else if (m.mode === "admin-set-pin") {
+  setModal({ mode:"admin-set-pin2", pin1:entered }); setPinInput("");
+
+} else if (m.mode === "admin-set-pin2") {
+  if (entered === m.pin1) {
+    setAdminPin(entered); setModal(null); setPinInput("");
+    showToast("管理者PINを変更しました", "success");
+  } else {
+    showToast("⚠️ 番号が一致しません", "error");
+    setModal({ mode:"admin-set-pin" }); setPinInput("");
+  }
+}
+```
+
+}
+
+// –– グループ管理 ––
+function addGroup() { const n=newGroupName.trim(); if(!n) return; setGroups(p=>[…p,{id:uid(),name:n,members:[]}]); setNewGroupName(””); showToast(`「${n}」を追加`); }
+function removeGroup(id) { setGroups(p=>p.filter(g=>g.id!==id)); showToast(“グループを削除しました”); }
+function commitGroupEdit() { if(!editingGroup) return; const n=editingGroup.name.trim(); if(!n){setEditingGroup(null);return;} setGroups(p=>p.map(g=>g.id===editingGroup.id?{…g,name:n}:g)); setEditingGroup(null); showToast(“グループ名を変更しました”); }
+function addMember(gid) { const n=(newMemberInputs[gid]||””).trim(); if(!n) return; setGroups(p=>p.map(g=>g.id===gid&&!g.members.includes(n)?{…g,members:[…g.members,n]}:g)); setNewMemberInputs(p=>({…p,[gid]:””})); showToast(`${n} を追加`); }
+function removeMember(gid,name) { setGroups(p=>p.map(g=>g.id===gid?{…g,members:g.members.filter(m=>m!==name)}:g)); showToast(`${name} を削除`); }
+function commitMemberEdit() {
+if(!editingMember) return;
+const {groupId,oldName,value}=editingMember; const n=value.trim(); if(!n){setEditingMember(null);return;}
+setGroups(p=>p.map(g=>g.id===groupId?{…g,members:g.members.map(m=>m===oldName?n:m)}:g));
+setRecords(prev=>{ const next={}; for(const [d,rec] of Object.entries(prev)){const r={…rec}; if(r[oldName]!==undefined){r[n]=r[oldName];delete r[oldName];} next[d]=r;} return next; });
+if(pins[oldName]) setPins(p=>{const q={…p};q[n]=q[oldName];delete q[oldName];return q;});
+setEditingMember(null); showToast(“名前を変更しました”);
+}
+function resetPin(name) { setPins(p=>{const q={…p};delete q[name];return q;}); showToast(`${name} のPINをリセット`); }
+
+// –– 統計 ––
+const monthDates = Object.keys(records).filter(d=>d.startsWith(monthPrefix) && isBentoDay(d));
+const ranking = allMembers.map(name => ({
+name, group: groups.find(g=>g.members.includes(name))?.name||””,
+eaten: monthDates.filter(d=>records[d]?.[name]?.eaten).length,
+received: monthDates.filter(d=>records[d]?.[name]?.received).length,
+total: monthDates.length,
+})).sort((a,b)=>b.eaten-a.eaten);
+
+const activeMembers = allMembers.filter(n => todayAbsences[n] !== “approved”);
+const receivedCount = activeMembers.filter(n => todayRecord[n]?.received).length;
+const eatenCount = activeMembers.filter(n => todayRecord[n]?.eaten).length;
+
+const allDates = […new Set(Object.keys(records))].filter(d=>isBentoDay(d)).sort().reverse().slice(0,14);
+
+// –– スタイル定数 ––
+const inp = { flex:1, padding:“8px 12px”, borderRadius:8, border:“1px solid #2e3250”, background:”#0f1117”, color:”#e8e6e1”, fontSize:14, outline:“none” };
+const tc = { info:{bg:”#4f5fd4”,sh:“rgba(79,95,212,0.4)”}, success:{bg:”#1a7a4a”,sh:“rgba(26,122,74,0.4)”}, error:{bg:”#8b2020”,sh:“rgba(139,32,32,0.4)”} };
+const medal = [”#FFD700”,”#C0C0C0”,”#CD7F32”];
+
+const modalInfo = {
+“login”:          { title: selectingUser||modal?.name, subtitle:“6桁の暗証番号を入力” },
+“set-pin”:        { title: selectingUser||modal?.name, subtitle:“新しい6桁のPINを設定” },
+“set-pin2”:       { title: selectingUser||modal?.name, subtitle:“もう一度入力して確認” },
+“admin-unlock”:   { title:“管理者ログイン”, subtitle:“管理者PINを入力” },
+“admin-set-pin”:  { title:“管理者PIN変更”, subtitle:“新しい6桁のPINを入力” },
+“admin-set-pin2”: { title:“管理者PIN変更”, subtitle:“もう一度入力して確認” },
+};
+
+// ログインしていない場合 → ユーザー選択画面
+if (!currentUser) {
+return (
+<div style={{ minHeight:“100vh”, background:”#0f1117”, color:”#e8e6e1”, fontFamily:”‘Hiragino Kaku Gothic ProN’,sans-serif”, paddingBottom:40 }}>
+{modal && <PinPad value={pinInput} onChange={setPinInput} onSubmit={handlePinSubmit} onCancel={()=>{setModal(null);setPinInput(””);setSelectingUser(null);}} title={modalInfo[modal.mode]?.title} subtitle={modalInfo[modal.mode]?.subtitle} />}
+
+```
+    <div style={{ background:"linear-gradient(135deg,#1a1d2e,#232740)", borderBottom:"1px solid #2e3250", padding:"24px 20px 18px" }}>
+      <div style={{ fontSize:10, letterSpacing:4, color:"#6b7ab8", textTransform:"uppercase" }}>Dormitory</div>
+      <div style={{ fontSize:28, fontWeight:700, letterSpacing:2 }}>MESHILOG</div>
+      <div style={{ fontSize:10, color:"#4f5fd4", letterSpacing:3 }}>BENTO TRACKER</div>
+    </div>
+
+    <div style={{ padding:"24px 16px" }}>
+      <div style={{ fontSize:14, color:"#8891c4", marginBottom:20, textAlign:"center" }}>自分の名前を選んでください</div>
+
+      {groups.map(group => (
+        <div key={group.id} style={{ marginBottom:20 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+            <div style={{ width:3, height:16, borderRadius:2, background:"linear-gradient(#4f5fd4,#5bdf8a)" }}/>
+            <span style={{ fontSize:14, fontWeight:700, color:"#8891c4" }}>{group.name}</span>
+          </div>
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(120px,1fr))", gap:8 }}>
+            {group.members.map(name => (
+              <button key={name} onClick={() => { setSelectingUser(name); startLogin(name); }} style={{
+                padding:"14px 8px", borderRadius:12, border:"1px solid #2e3250",
+                background:"#1a1d2e", color:"#e8e6e1", fontSize:15, fontWeight:600,
+                cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:6,
+              }}>
+                <span style={{ fontSize:22 }}>{pins[name]?"🔐":"🔓"}</span>
+                <span>{name}</span>
+                <span style={{ fontSize:9, color:"#6b7ab8" }}>{pins[name]?"PIN入力":"初回設定"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {/* 管理者ログイン */}
+      <div style={{ marginTop:30, borderTop:"1px solid #2e3250", paddingTop:20, textAlign:"center" }}>
+        <button onClick={() => { setModal({ mode:"admin-unlock" }); setPinInput(""); }} style={{
+          padding:"10px 24px", borderRadius:12, background:"#1e2235",
+          border:"1px solid #2e3250", color:"#6b7ab8", fontSize:13, cursor:"pointer",
+        }}>⚙️ 管理者としてログイン</button>
+      </div>
+    </div>
+
+    {toast && <div style={{ position:"fixed", bottom:24, left:"50%", transform:"translateX(-50%)", background:tc[toastType].bg, color:"#fff", padding:"10px 24px", borderRadius:20, fontSize:13, fontWeight:600, boxShadow:`0 4px 20px ${tc[toastType].sh}`, zIndex:999 }}>{toast}</div>}
+  </div>
+);
+```
+
+}
+
+// 管理者モード（isAdminUnlocked && currentUser === “**admin**”）
+const isAdmin = currentUser === “**admin**”;
+
+// –– メインUI ––
+const myAbsence = todayAbsences[currentUser];
+const myRecord = todayRecord[currentUser] || {};
+const tabs = isAdmin
+? [[“overview”,“全体”],[“absence”,“欠食管理”],[“ranking”,“ランキング”],[“manage”,“設定”]]
+: [[“mycheck”,“マイチェック”],[“overview”,“全体”],[“ranking”,“ランキング”]];
+
+return (
+<div style={{ minHeight:“100vh”, background:”#0f1117”, color:”#e8e6e1”, fontFamily:”‘Hiragino Kaku Gothic ProN’,sans-serif”, paddingBottom:80 }}>
+{modal && <PinPad value={pinInput} onChange={setPinInput} onSubmit={handlePinSubmit} onCancel={()=>{setModal(null);setPinInput(””);}} title={modalInfo[modal.mode]?.title} subtitle={modalInfo[modal.mode]?.subtitle} />}
+
+```
+  {/* Header */}
+  <div style={{ background:"linear-gradient(135deg,#1a1d2e,#232740)", borderBottom:"1px solid #2e3250", padding:"14px 16px", position:"sticky", top:0, zIndex:100 }}>
+    <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+      <div>
+        <div style={{ fontSize:10, letterSpacing:4, color:"#6b7ab8", textTransform:"uppercase" }}>Dormitory</div>
+        <div style={{ fontSize:20, fontWeight:700, letterSpacing:2 }}>MESHILOG</div>
+      </div>
+      <div style={{ textAlign:"right" }}>
+        <div style={{ fontSize:12, color:"#8891c4" }}>{isAdmin ? "⚙️ 管理者" : currentUser}</div>
+        <button onClick={logout} style={{ fontSize:11, color:"#f06a6a", background:"transparent", border:"none", cursor:"pointer", padding:0, marginTop:2 }}>ログアウト</button>
+      </div>
+    </div>
+  </div>
+
+  {/* Tabs */}
+  <div style={{ display:"flex", borderBottom:"1px solid #2e3250", background:"#161926" }}>
+    {tabs.map(([t,l]) => (
+      <button key={t} onClick={()=>setTab(t)} style={{
+        flex:1, padding:"11px 0", border:"none", background:"transparent",
+        color:tab===t?"#4f5fd4":"#6b7ab8", fontWeight:tab===t?700:400, fontSize:12,
+        borderBottom:tab===t?"2px solid #4f5fd4":"2px solid transparent", cursor:"pointer",
+      }}>{l}</button>
+    ))}
+  </div>
+
+  <div style={{ padding:"14px 14px 0" }}>
+
+    {/* ===== マイチェック ===== */}
+    {tab === "mycheck" && !isAdmin && (
+      <div>
+        {!isBentoToday ? (
+          <div style={{ textAlign:"center", padding:"60px 20px" }}>
+            <div style={{ fontSize:48, marginBottom:16 }}>📅</div>
+            <div style={{ fontSize:18, fontWeight:700, marginBottom:8 }}>今日は弁当の日ではありません</div>
+            <div style={{ fontSize:13, color:"#6b7ab8" }}>弁当は土日・祝日のみです</div>
+          </div>
+        ) : myAbsence === "approved" ? (
+          <div style={{ textAlign:"center", padding:"60px 20px" }}>
+            <div style={{ fontSize:48, marginBottom:16 }}>🚫</div>
+            <div style={{ fontSize:18, fontWeight:700, marginBottom:8 }}>本日は欠食です</div>
+            <div style={{ fontSize:13, color:"#6b7ab8" }}>管理者に承認されました</div>
+          </div>
+        ) : (
+          <div>
+            <div style={{ background:"#1a1d2e", borderRadius:16, border:"1px solid #2e3250", padding:"20px", marginBottom:16 }}>
+              <div style={{ fontSize:13, color:"#8891c4", marginBottom:16, textAlign:"center" }}>{todayKey} の弁当チェック</div>
+
+              {/* Step 1: 受け取り */}
+              <div style={{ marginBottom:16 }}>
+                <div style={{ fontSize:11, color:"#6b7ab8", letterSpacing:2, marginBottom:8 }}>STEP 1 — 弁当を受け取ったら</div>
+                <button
+                  onClick={() => !myRecord.received && setCheck(currentUser,"received",true)}
+                  disabled={!!myRecord.received}
+                  style={{
+                    width:"100%", padding:"16px", borderRadius:12,
+                    border: myRecord.received ? "2px solid #4f5fd4" : "2px solid #2e3250",
+                    background: myRecord.received ? "rgba(79,95,212,0.12)" : "#0f1117",
+                    color: myRecord.received ? "#4f5fd4" : "#a0a8cc",
+                    fontSize:16, fontWeight:700, cursor: myRecord.received ? "default":"pointer",
+                    display:"flex", alignItems:"center", justifyContent:"center", gap:10,
+                  }}>
+                  <span style={{ fontSize:24 }}>{myRecord.received ? "✅":"📦"}</span>
+                  {myRecord.received ? "受け取り済み" : "受け取った"}
+                </button>
+              </div>
+
+              {/* Step 2: 食べた */}
+              <div style={{ opacity: myRecord.received ? 1 : 0.35, transition:"opacity 0.3s" }}>
+                <div style={{ fontSize:11, color:"#6b7ab8", letterSpacing:2, marginBottom:8 }}>STEP 2 — 食べたら</div>
+                <button
+                  onClick={() => myRecord.received && !myRecord.eaten && setCheck(currentUser,"eaten",true)}
+                  disabled={!myRecord.received || !!myRecord.eaten}
+                  style={{
+                    width:"100%", padding:"16px", borderRadius:12,
+                    border: myRecord.eaten ? "2px solid #5bdf8a" : "2px solid #2e3250",
+                    background: myRecord.eaten ? "rgba(91,223,138,0.10)" : "#0f1117",
+                    color: myRecord.eaten ? "#5bdf8a" : "#a0a8cc",
+                    fontSize:16, fontWeight:700, cursor:(!myRecord.received||myRecord.eaten)?"default":"pointer",
+                    display:"flex", alignItems:"center", justifyContent:"center", gap:10,
+                  }}>
+                  <span style={{ fontSize:24 }}>{myRecord.eaten?"✅":"🍱"}</span>
+                  {myRecord.eaten ? "食べました！" : "食べた"}
+                </button>
+              </div>
+            </div>
+
+            {/* 欠食申請 */}
+            <div style={{ background:"#1a1d2e", borderRadius:12, border:"1px solid #2e3250", padding:"14px" }}>
+              <div style={{ fontSize:13, fontWeight:700, marginBottom:6 }}>欠食申請</div>
+              {myAbsence === "pending" ? (
+                <div>
+                  <div style={{ fontSize:12, color:"#f0a06a", marginBottom:10 }}>⏳ 管理者の承認待ちです</div>
+                  <button onClick={() => cancelAbsence(currentUser)} style={{ padding:"8px 16px", borderRadius:8, background:"rgba(240,106,106,0.1)", border:"1px solid rgba(240,106,106,0.3)", color:"#f06a6a", cursor:"pointer", fontSize:13 }}>申請を取り消す</button>
+                </div>
+              ) : !myRecord.received ? (
+                <div>
+                  <div style={{ fontSize:12, color:"#6b7ab8", marginBottom:10 }}>今日の弁当を食べない場合は申請してください</div>
+                  <button onClick={() => requestAbsence(currentUser)} style={{ padding:"8px 16px", borderRadius:8, background:"rgba(79,95,212,0.1)", border:"1px solid rgba(79,95,212,0.3)", color:"#8891c4", cursor:"pointer", fontSize:13 }}>欠食を申請する</button>
+                </div>
+              ) : (
+                <div style={{ fontSize:12, color:"#6b7ab8" }}>受け取り済みのため申請できません</div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+
+    {/* ===== 全体 ===== */}
+    {tab === "overview" && (
+      <div>
+        {!isBentoToday && !isAdmin ? (
+          <div style={{ textAlign:"center", padding:"40px 20px", color:"#6b7ab8" }}>今日は弁当の日ではありません</div>
+        ) : (
+          <>
+            {/* サマリー */}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:8, marginBottom:16 }}>
+              {[
+                { label:"受け取り", val:receivedCount, total:activeMembers.length, color:"#4f5fd4" },
+                { label:"食べた", val:eatenCount, total:activeMembers.length, color:"#5bdf8a" },
+                { label:"欠食", val:Object.values(todayAbsences).filter(v=>v==="approved").length, total:allMembers.length, color:"#f0a06a" },
+              ].map(({ label,val,total,color }) => (
+                <div key={label} style={{ background:"#1a1d2e", borderRadius:12, border:"1px solid #2e3250", padding:"12px 8px", textAlign:"center" }}>
+                  <div style={{ fontSize:10, color:"#6b7ab8", marginBottom:4 }}>{label}</div>
+                  <div style={{ fontSize:22, fontWeight:700, color }}>{val}</div>
+                  <div style={{ fontSize:10, color:"#6b7ab8" }}>/ {total}人</div>
+                </div>
+              ))}
+            </div>
+
+            {/* グループ別 */}
+            {groups.map(group => {
+              const active = group.members.filter(n => todayAbsences[n] !== "approved");
+              return (
+                <div key={group.id} style={{ marginBottom:18 }}>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                      <div style={{ width:3, height:16, borderRadius:2, background:"linear-gradient(#4f5fd4,#5bdf8a)" }}/>
+                      <span style={{ fontSize:14, fontWeight:700 }}>{group.name}</span>
+                    </div>
+                    <span style={{ fontSize:11, color:"#5bdf8a" }}>
+                      食べた {active.filter(n=>todayRecord[n]?.eaten).length}/{active.length}人
+                    </span>
+                  </div>
+                  <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+                    {group.members.map(name => {
+                      const rec = todayRecord[name] || {};
+                      const abs = todayAbsences[name];
+                      return (
+                        <div key={name} style={{
+                          display:"flex", alignItems:"center", gap:10,
+                          background:"#1a1d2e", borderRadius:10, padding:"10px 12px",
+                          border:"1px solid #2e3250", opacity: abs==="approved" ? 0.5 : 1,
+                        }}>
+                          <span style={{ flex:1, fontSize:14 }}>{name}</span>
+                          {abs === "approved" ? <span style={{ fontSize:12, color:"#f0a06a" }}>🚫 欠食</span>
+                           : abs === "pending"  ? <span style={{ fontSize:12, color:"#f0a06a" }}>⏳ 欠食申請中</span>
+                           : (
+                            <div style={{ display:"flex", gap:6 }}>
+                              <span style={{ fontSize:12, padding:"3px 8px", borderRadius:6, background: rec.received?"rgba(79,95,212,0.15)":"#0f1117", color: rec.received?"#4f5fd4":"#3e4470", border:`1px solid ${rec.received?"#4f5fd4":"#2e3250"}` }}>
+                                {rec.received?"📦受取":"　受取"}
+                              </span>
+                              <span style={{ fontSize:12, padding:"3px 8px", borderRadius:6, background: rec.eaten?"rgba(91,223,138,0.12)":"#0f1117", color: rec.eaten?"#5bdf8a":"#3e4470", border:`1px solid ${rec.eaten?"#5bdf8a":"#2e3250"}` }}>
+                                {rec.eaten?"🍱食べた":"　食べた"}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* 履歴 */}
+            {allDates.length > 0 && (
+              <div style={{ marginTop:8 }}>
+                <div style={{ fontSize:10, color:"#6b7ab8", letterSpacing:2, marginBottom:10 }}>過去の記録</div>
+                {allDates.filter(d=>d!==todayKey).slice(0,7).map(date => {
+                  const rec = records[date]||{};
+                  const abs = absences[date]||{};
+                  const act = allMembers.filter(n=>abs[n]!=="approved");
+                  const e = act.filter(n=>rec[n]?.eaten).length;
+                  return (
+                    <div key={date} style={{ background:"#1a1d2e", borderRadius:10, border:"1px solid #2e3250", padding:"10px 14px", marginBottom:8, display:"flex", alignItems:"center", gap:10 }}>
+                      <span style={{ fontSize:12, color:"#8891c4", flex:1 }}>{date}</span>
+                      <div style={{ width:80, height:4, background:"#0f1117", borderRadius:2, overflow:"hidden" }}>
+                        <div style={{ height:"100%", width:`${act.length>0?(e/act.length)*100:0}%`, background:"linear-gradient(90deg,#4f5fd4,#5bdf8a)", borderRadius:2 }}/>
+                      </div>
+                      <span style={{ fontSize:12, color:"#5bdf8a", minWidth:48, textAlign:"right" }}>{e}/{act.length}人</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )}
+
+    {/* ===== ランキング ===== */}
+    {tab === "ranking" && (
+      <div>
+        <div style={{ fontSize:13, fontWeight:700, color:"#8891c4", marginBottom:4 }}>{new Date().getFullYear()}年{new Date().getMonth()+1}月 皆勤ランキング</div>
+        <div style={{ fontSize:11, color:"#6b7ab8", marginBottom:16 }}>今月の弁当チェック回数（全{monthDates.length}回）</div>
+        {ranking.map((r,i) => (
+          <div key={r.name} style={{
+            display:"flex", alignItems:"center", gap:12,
+            background: i<3?`rgba(${i===0?"255,215,0":i===1?"192,192,192":"205,127,50"},0.08)`:"#1a1d2e",
+            border:`1px solid ${i===0?"#FFD70044":i===1?"#C0C0C044":i===2?"#CD7F3244":"#2e3250"}`,
+            borderRadius:12, padding:"12px 14px", marginBottom:8,
+          }}>
+            <div style={{ width:32,height:32,borderRadius:"50%",background:i<3?medal[i]:"#2e3250",display:"flex",alignItems:"center",justifyContent:"center",fontSize:i<3?16:13,fontWeight:700,color:i<3?"#1a1d2e":"#6b7ab8",flexShrink:0 }}>
+              {i<3?["🥇","🥈","🥉"][i]:i+1}
+            </div>
+            <div style={{ flex:1 }}>
+              <div style={{ fontSize:15, fontWeight:700 }}>{r.name}</div>
+              <div style={{ fontSize:11, color:"#6b7ab8" }}>{r.group}</div>
+            </div>
+            <div style={{ textAlign:"right" }}>
+              <div style={{ fontSize:18, fontWeight:700, color:i<3?medal[i]:"#e8e6e1" }}>{r.eaten}<span style={{ fontSize:11, color:"#6b7ab8", marginLeft:2 }}>回食べた</span></div>
+              <div style={{ fontSize:11, color:"#6b7ab8" }}>受取 {r.received}回 / {r.total > 0 ? Math.round((r.eaten/r.total)*100):0}%</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* ===== 欠食管理（管理者） ===== */}
+    {tab === "absence" && isAdmin && (
+      <div>
+        <div style={{ fontSize:13, fontWeight:700, color:"#8891c4", marginBottom:4 }}>{todayKey} の欠食申請</div>
+        {Object.keys(todayAbsences).length === 0 && (
+          <div style={{ textAlign:"center", color:"#6b7ab8", marginTop:40 }}>申請がありません</div>
+        )}
+        {allMembers.filter(n=>todayAbsences[n]).map(name => (
+          <div key={name} style={{ background:"#1a1d2e", borderRadius:12, border:"1px solid #2e3250", padding:"14px", marginBottom:10, display:"flex", alignItems:"center", gap:10 }}>
+            <div style={{ flex:1 }}>
+              <div style={{ fontSize:15, fontWeight:700 }}>{name}</div>
+              <div style={{ fontSize:11, color: todayAbsences[name]==="approved"?"#5bdf8a":"#f0a06a" }}>
+                {todayAbsences[name]==="approved" ? "✅ 承認済み" : "⏳ 承認待ち"}
+              </div>
+            </div>
+            {todayAbsences[name]==="pending" && (
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => approveAbsence(name)} style={{ padding:"8px 14px", borderRadius:8, background:"rgba(91,223,138,0.12)", border:"1px solid #5bdf8a", color:"#5bdf8a", cursor:"pointer", fontSize:13, fontWeight:700 }}>承認</button>
+                <button onClick={() => cancelAbsence(name)} style={{ padding:"8px 14px", borderRadius:8, background:"rgba(240,106,106,0.1)", border:"1px solid rgba(240,106,106,0.3)", color:"#f06a6a", cursor:"pointer", fontSize:13 }}>却下</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    )}
+
+    {/* ===== 管理者設定 ===== */}
+    {tab === "manage" && isAdmin && (
+      <div>
+        {/* 管理者PIN変更 */}
+        <div style={{ background:"#1a1d2e", borderRadius:12, border:"1px solid #2e3250", padding:"14px", marginBottom:20 }}>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+            <div style={{ fontSize:14, fontWeight:700 }}>管理者PIN</div>
+            <button onClick={() => { setModal({ mode:"admin-set-pin" }); setPinInput(""); }} style={{ padding:"6px 14px", borderRadius:8, background:"#232740", border:"1px solid #2e3250", color:"#8891c4", cursor:"pointer", fontSize:12 }}>変更</button>
+          </div>
+          <div style={{ fontSize:11, color:"#6b7ab8", marginTop:4 }}>初期PIN: 000000</div>
+        </div>
+
+        {/* グループ追加 */}
+        <div style={{ display:"flex", gap:8, marginBottom:20 }}>
+          <input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addGroup()} placeholder="新しいグループ名..." style={inp}/>
+          <button onClick={addGroup} style={{ padding:"8px 16px", borderRadius:8, background:"#4f5fd4", border:"none", color:"#fff", fontWeight:700, cursor:"pointer", fontSize:14 }}>追加</button>
+        </div>
+
+        {groups.map(group => (
+          <div key={group.id} style={{ background:"#1a1d2e", borderRadius:12, border:"1px solid #2e3250", marginBottom:14, overflow:"hidden" }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8, padding:"10px 12px", background:"#1e2235", borderBottom:"1px solid #2e3250" }}>
+              {editingGroup?.id===group.id ? (
+                <>
+                  <input value={editingGroup.name} onChange={e=>setEditingGroup({...editingGroup,name:e.target.value})} onKeyDown={e=>e.key==="Enter"&&commitGroupEdit()} autoFocus style={{...inp,flex:1}}/>
+                  <button onClick={commitGroupEdit} style={{ padding:"6px 12px",borderRadius:8,background:"#4f5fd4",border:"none",color:"#fff",cursor:"pointer",fontSize:12 }}>保存</button>
+                  <button onClick={()=>setEditingGroup(null)} style={{ padding:"6px 12px",borderRadius:8,background:"#2e3250",border:"none",color:"#a0a8cc",cursor:"pointer",fontSize:12 }}>×</button>
+                </>
+              ):(
+                <>
+                  <div style={{ width:3,height:16,borderRadius:2,background:"linear-gradient(#4f5fd4,#5bdf8a)",flexShrink:0 }}/>
+                  <span style={{ flex:1,fontWeight:700,fontSize:14 }}>{group.name}</span>
+                  <span style={{ fontSize:11,color:"#6b7ab8" }}>{group.members.length}人</span>
+                  <button onClick={()=>setEditingGroup({id:group.id,name:group.name})} style={{ padding:"4px 10px",borderRadius:6,background:"#232740",border:"1px solid #2e3250",color:"#8891c4",cursor:"pointer",fontSize:11 }}>編集</button>
+                  <button onClick={()=>removeGroup(group.id)} style={{ padding:"4px 10px",borderRadius:6,background:"rgba(240,106,106,0.1)",border:"1px solid rgba(240,106,106,0.2)",color:"#f06a6a",cursor:"pointer",fontSize:11 }}>削除</button>
+                </>
+              )}
+            </div>
+            <div style={{ padding:"8px 12px" }}>
+              {group.members.map(name => (
+                <div key={name} style={{ display:"flex",alignItems:"center",gap:8,padding:"7px 0",borderBottom:"1px solid #1e2235" }}>
+                  {editingMember?.groupId===group.id&&editingMember?.oldName===name ? (
+                    <>
+                      <input value={editingMember.value} onChange={e=>setEditingMember({...editingMember,value:e.target.value})} onKeyDown={e=>e.key==="Enter"&&commitMemberEdit()} autoFocus style={{...inp,flex:1,fontSize:13,padding:"5px 10px"}}/>
+                      <button onClick={commitMemberEdit} style={{ padding:"4px 10px",borderRadius:6,background:"#4f5fd4",border:"none",color:"#fff",cursor:"pointer",fontSize:12 }}>保存</button>
+                      <button onClick={()=>setEditingMember(null)} style={{ padding:"4px 10px",borderRadius:6,background:"#2e3250",border:"none",color:"#a0a8cc",cursor:"pointer",fontSize:12 }}>×</button>
+                    </>
+                  ):(
+                    <>
+                      <span style={{ flex:1,fontSize:14 }}>{name}</span>
+                      <span style={{ fontSize:10,color:pins[name]?"#5bdf8a":"#f06a6a" }}>{pins[name]?"🔐":"🔓"}</span>
+                      {pins[name]&&<button onClick={()=>resetPin(name)} style={{ padding:"3px 8px",borderRadius:6,background:"rgba(240,106,106,0.1)",border:"1px solid rgba(240,106,106,0.2)",color:"#f06a6a",cursor:"pointer",fontSize:10 }}>PIN解除</button>}
+                      <button onClick={()=>setEditingMember({groupId:group.id,oldName:name,value:name})} style={{ padding:"3px 10px",borderRadius:6,background:"#232740",border:"1px solid #2e3250",color:"#8891c4",cursor:"pointer",fontSize:11 }}>編集</button>
+                      <button onClick={()=>removeMember(group.id,name)} style={{ padding:"3px 10px",borderRadius:6,background:"rgba(240,106,106,0.1)",border:"1px solid rgba(240,106,106,0.2)",color:"#f06a6a",cursor:"pointer",fontSize:11 }}>削除</button>
+                    </>
+                  )}
+                </div>
+              ))}
+              <div style={{ display:"flex",gap:8,marginTop:10 }}>
+                <input value={newMemberInputs[group.id]||""} onChange={e=>setNewMemberInputs(p=>({...p,[group.id]:e.target.value}))} onKeyDown={e=>e.key==="Enter"&&addMember(group.id)} placeholder="メンバーを追加..." style={{...inp,fontSize:13,padding:"6px 10px"}}/>
+                <button onClick={()=>addMember(group.id)} style={{ padding:"6px 14px",borderRadius:8,background:"#232740",border:"1px solid #4f5fd4",color:"#4f5fd4",cursor:"pointer",fontSize:14,fontWeight:700 }}>＋</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+
+  {toast && (
+    <div style={{ position:"fixed",bottom:24,left:"50%",transform:"translateX(-50%)",background:tc[toastType].bg,color:"#fff",padding:"10px 24px",borderRadius:20,fontSize:13,fontWeight:600,boxShadow:`0 4px 20px ${tc[toastType].sh}`,zIndex:999,whiteSpace:"nowrap",maxWidth:"90vw",textAlign:"center" }}>{toast}</div>
+  )}
+</div>
+```
+
+);
+}
+
+```
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+```
+
+  </script>
+</body>
+</html>
